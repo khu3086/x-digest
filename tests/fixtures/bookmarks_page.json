@@ -1,0 +1,64 @@
+{
+  "data": {
+    "bookmark_timeline_v2": {
+      "timeline": {
+        "instructions": [
+          {
+            "type": "TimelineAddEntries",
+            "entries": [
+              {
+                "entryId": "tweet-111",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "Tweet",
+                        "rest_id": "111",
+                        "core": {"user_results": {"result": {"__typename": "User", "core": {"screen_name": "alice"}, "legacy": {}}}},
+                        "legacy": {
+                          "created_at": "Mon Dec 15 10:30:00 +0000 2026",
+                          "full_text": "New paper on agents https://t.co/aaa",
+                          "entities": {"urls": [{"url": "https://t.co/aaa", "expanded_url": "https://arxiv.org/abs/2612.0001"}]}
+                        },
+                        "quoted_status_result": {
+                          "result": {
+                            "__typename": "Tweet", "rest_id": "999",
+                            "core": {"user_results": {"result": {"legacy": {"screen_name": "quoted"}}}},
+                            "legacy": {"created_at": "Mon Dec 15 10:30:00 +0000 2026", "full_text": "quoted one", "entities": {"urls": []}}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "entryId": "tweet-222",
+                "content": {
+                  "itemContent": {
+                    "tweet_results": {
+                      "result": {
+                        "__typename": "TweetWithVisibilityResults",
+                        "tweet": {
+                          "rest_id": "222",
+                          "core": {"user_results": {"result": {"legacy": {"screen_name": "bob"}}}},
+                          "note_tweet": {"note_tweet_results": {"result": {"text": "A very long note tweet about Acme raising a Series A"}}},
+                          "legacy": {
+                            "created_at": "Tue Dec 16 08:00:00 +0000 2026",
+                            "full_text": "A very long note tweet about…",
+                            "entities": {"urls": [{"url": "https://t.co/bbb", "expanded_url": "https://acme.ai"}]}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {"entryId": "cursor-bottom-123", "content": {"value": "CURSOR", "cursorType": "Bottom"}}
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
