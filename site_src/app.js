@@ -52,7 +52,7 @@
 
   function card(it) {
     const cat = DATA.categories[it.category] || it.category;
-    const links = (it.links || []).slice(0, 3).map((l) =>
+    const links = (it.links || []).filter((l) => (l.title || l.url) !== it.title).slice(0, 3).map((l) =>
       `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a>`).join("<br>");
     const showText = it.text && it.text !== it.title;
     return `<article class="card">
