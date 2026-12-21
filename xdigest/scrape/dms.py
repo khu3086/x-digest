@@ -18,8 +18,8 @@ from .scroll import ScrollTracker
 
 log = logging.getLogger(__name__)
 
-MESSAGES_URL = "https://x.com/messages"
-PROFILE_LINK = 'a[data-testid="AppTabBar_Profile_Link"]'
+MESSAGES_URL = "https://x.com/i/chat"
+from .browser import PROFILE_LINK  # noqa: E402
 PIN_INPUT = 'input[autocomplete="one-time-code"], input[inputmode="numeric"], input[type="password"]'
 CONVERSATION = '[data-testid="conversation"], a[href^="/messages/"], a[href^="/i/chat/"]'
 SCROLLER = '[data-testid="DmScrollerContainer"], [data-testid="dm-message-list"], main [role="log"], main section'
@@ -98,21 +98,29 @@ def self_handle(page) -> str:
     return href.strip("/").split("/")[0]
 
 
-def _unlock(page, pin: str | None) -> None:
-    box = page.locator(PIN_INPUT).first
+def _on_pin_screen(page) -> bool:
+    if "/pin" in (page.url or ""):
+        return True
     try:
-        box.wait_for(timeout=6000)
+        return page.locator(PIN_INPUT).first.is_visible()
     except Exception:
+        return False
+
+
+def _unlock(page, pin: str | None) -> None:
+    for _ in range(8):  # the passcode screen appears a moment after load
+        if _on_pin_screen(page):
+            break
+        page.wait_for_timeout(1000)
+    else:
         return  # no passcode prompt
     if _marker().exists():
         raise PinRejected("XChat PIN was rejected earlier; not retrying (run `xdigest setup`)")
     if not pin:
         raise PinRejected("XChat asked for a PIN but none is stored (run `xdigest setup`)")
-    box.click()
-    page.keyboard.type(pin, delay=120)
-    page.keyboard.press("Enter")
-    page.wait_for_timeout(5000)
-    if page.locator(PIN_INPUT).first.is_visible():
+    page.keyboard.type(pin, delay=150)  # the first digit box is focused on load
+    page.wait_for_timeout(6000)
+    if _on_pin_screen(page):
         paths.STATE_DIR.mkdir(parents=True, exist_ok=True)
         _marker().write_text("XChat rejected the stored PIN. Run `xdigest setup` to store the right one.\n")
         raise PinRejected("XChat rejected the stored PIN (run `xdigest setup`)")

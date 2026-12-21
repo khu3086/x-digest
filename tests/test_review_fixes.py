@@ -115,13 +115,17 @@ class FakePage:
         if sel == dms.PIN_INPUT:
             return FakeLoc(self.pin_box)
         return FakeLoc(self.profile)
-    def type(self, s, delay=0): self.typed.append(s)
+    def type(self, s, delay=0):
+        self.typed.append(s)
+        if not self.pin_stays: self.pin_box = False
     def press(self, k):
         if not self.pin_stays: self.pin_box = False
     def click(self, *a, **k): pass
     def on(self, *a): pass
     def remove_listener(self, *a): pass
     def wheel(self, *a): pass
+    def evaluate(self, js): return [] if "article" in js else True
+    def get_by_role(self, *a, **k): return FakeLoc(False)
 
 
 def test_login_check_is_positive():
@@ -131,7 +135,7 @@ def test_login_check_is_positive():
 
 
 def test_bookmarks_no_response_raises():
-    with pytest.raises(ScrapeError, match="Bookmarks"):
+    with pytest.raises(ScrapeError, match="bookmarked posts"):
         bookmarks.scrape(FakePage(), set(), pace=0)
 
 
