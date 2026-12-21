@@ -55,12 +55,16 @@
     const links = (it.links || []).filter((l) => (l.title || l.url) !== it.title).slice(0, 3).map((l) =>
       `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a>`).join("<br>");
     const showText = it.text && it.text !== it.title;
+    const href = it.source === "bookmark" ? it.url : ((it.links || [])[0] || {}).url || it.url;
+    const title = /^https?:\/\//i.test(href || "")
+      ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(it.title)}</a>` : esc(it.title);
+    const badge = { bookmark: "Bookmark", dm: "DM", note: "Note" }[it.source] || it.source;
     return `<article class="card">
-      <h3><a href="${esc(safeUrl(it.source === "bookmark" ? it.url : (it.links[0] || {}).url || it.url))}" target="_blank" rel="noopener">${esc(it.title)}</a></h3>
+      <h3>${title}</h3>
       ${showText ? `<p class="text">${esc(it.text)}</p>` : ""}
       ${links ? `<div class="links">${links}</div>` : ""}
       <div class="row">
-        <span class="badge">${it.source === "bookmark" ? "Bookmark" : "DM"}</span>
+        <span class="badge">${esc(badge)}</span>
         <span>${esc(cat)}</span>
         ${it.source === "bookmark" ? `<span>@${esc(it.author)}</span>` : ""}
         <span>saved ${esc(fmtDate(it.saved_at))}</span>
