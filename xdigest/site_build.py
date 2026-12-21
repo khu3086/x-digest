@@ -13,7 +13,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from .models import Item
-from .rules import display_title, load_rules
+from .rules import display_title
+from .sorter import KINDS, SECTIONS
 
 SITE_SRC = Path(__file__).resolve().parent.parent / "site_src"
 ITERATIONS = 600_000
@@ -50,8 +51,9 @@ def build(items: list[Item], out_dir: Path, password: str, now: str) -> bool:
             shutil.copy2(f, out_dir / f.name)
     (out_dir / ".nojekyll").write_text("")
     content = {
-        "categories": load_rules()["categories"],
-        "items": [{**i.to_dict(), "title": display_title(i)} for i in items],
+        "sections": SECTIONS,
+        "kinds": KINDS,
+        "items": [{**i.to_dict(), "title": i.summary or display_title(i)} for i in items],
     }
     fp = _fingerprint(content, password)
     data_file = out_dir / "data.enc.json"

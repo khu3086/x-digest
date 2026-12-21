@@ -1,31 +1,43 @@
 # x-digest
 
-Every morning, collects your X bookmarks and the XChat messages you send yourself, sorts them
-into Research / Projects / Companies / Tools / To Read / Interesting (Misc), and publishes a
+Every morning, collects your X bookmarks, the XChat messages you send yourself and your Apple Notes
+"Content Ideas" note. Claude sorts each item into five sections (AI, CS & Engineering · Science, Intelligence
+& Robotics · Startups, Business & Opportunities · Content, Writing & Personal Brand · Misc & Curiosities),
+labels it Read later / Try / Reach out / Idea and writes a one-line summary. The result is published as a
 password-protected site from `docs/` via GitHub Pages. Runs on your Mac; nothing plaintext is pushed.
 
 ## Commands
 
 ```bash
-.venv/bin/xdigest setup              # log into X (browser window), store XChat PIN + site password in Keychain
+.venv/bin/xdigest setup              # store XChat PIN + site password in Keychain
+.venv/bin/xdigest import-session     # (re)use the X login from your browser: paste auth_token + ct0 cookies
 .venv/bin/xdigest run                # scrape → sort → build docs/ → push (what the daily job runs)
 XDIGEST_HEADED=1 .venv/bin/xdigest run   # same, with the browser visible
-.venv/bin/xdigest build [--push]     # re-apply rules/overrides to everything and rebuild, no scraping
+.venv/bin/xdigest build [--push]     # re-apply overrides and rebuild, no scraping, no Claude calls
+.venv/bin/xdigest sort [--all] [--push]  # sort unsorted items with Claude (--all: re-sort everything)
 .venv/bin/xdigest install-schedule   # daily at 08:00 via launchd (runs on next wake if asleep)
 .venv/bin/xdigest uninstall-schedule
 ```
 
-## Steering the sorting
+## Sorting
 
-- Start a note-to-self DM with `#research`, `#project`, `#co`, `#tool`, `#read` or `#misc` to force its category.
-- Edit `xdigest/rules.yaml` (domains, keywords) and run `xdigest build --push`; all items are re-sorted.
-- Pin a single item: add `"<item id>": "<category>"` to
-  `~/Library/Application Support/x-digest/overrides.json` (ids look like `bm:123…` / `dm:…`).
+Sorting uses the Claude Code CLI (`claude -p`, Haiku) signed in with your Claude plan: no API key and no
+per-token bill (any `ANTHROPIC_API_KEY` is removed from its environment). It runs with no tools and no MCP servers;
+only new items are sent, in batches of 30. If Claude is unavailable, items fall back to the keyword rules in
+`xdigest/rules.yaml` and are retried on the next run. Note lines that are only headings ("Daily", "2. Science…")
+are kept but not shown.
+
+- Change how it sorts: edit the instructions in `xdigest/sorter.py`, then `xdigest sort --all --push`.
+- Move a single item: add `"<item id>": "<section>"` (`ai`, `science`, `startups`, `content`, `misc`) to
+  `~/Library/Application Support/x-digest/overrides.json` (ids look like `bm:123…` / `dm:…` / `note:…`),
+  then `xdigest build --push`.
 
 ## When something breaks
 
 You get a macOS notification. Logs: `~/Library/Application Support/x-digest/logs/`.
-- "log in again" → run `xdigest setup`.
+- "log in again" → run `xdigest import-session` with fresh cookies from your browser.
+- "N not sorted yet" → Claude was unreachable or you hit your plan's limit; they're retried tomorrow,
+  or run `xdigest sort --push`.
 - "PIN rejected" → `xdigest setup` and enter the current XChat PIN (it won't retry a wrong PIN on its own).
 - "No Bookmarks data captured" / "no messages were readable" → X changed its page; selectors live at the top of
   `xdigest/scrape/dms.py` and in `xdigest/scrape/bookmarks.py`.

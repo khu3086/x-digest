@@ -24,6 +24,10 @@ class Item:
     category: str = ""
     tags: list[str] = field(default_factory=list)
     companies: list[str] = field(default_factory=list)
+    section: str = ""  # one of sorter.SECTIONS
+    kind: str = ""  # one of sorter.KINDS
+    summary: str = ""  # one-line summary written by Claude
+    sorted_by: str = ""  # "claude" once Claude has sorted it; otherwise rule-based fallback
 
     def to_dict(self) -> dict:
         return asdict(self)

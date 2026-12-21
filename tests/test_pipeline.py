@@ -22,6 +22,7 @@ def state(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(pipeline.notify, "send", lambda t, m: sent.append((t, m)))
     monkeypatch.setattr(pipeline, "enrich_links", lambda items: None)
+    monkeypatch.setattr(pipeline, "sort_items", lambda todo: (0, []))
     return items, sent
 
 
@@ -83,3 +84,20 @@ def test_companies_only_for_company_items():
     by = {i.id: i for i in new}
     assert by["dm:1"].companies == ["NVDA"]
     assert by["dm:2"].companies == []
+
+
+def test_run_sorts_new_items_with_claude_and_reports_leftovers(state, monkeypatch):
+    items, sent = state
+
+    def fake_sort(todo):
+        todo[0].sorted_by, todo[0].section, todo[0].summary = "claude", "ai", "sorted"
+        return 1, ["batch 2: timeout"]
+
+    monkeypatch.setattr(pipeline, "sort_items", fake_sort)
+    rc = pipeline.run(lambda known: [mk("dm:1", "one"), mk("dm:2", "two")], lambda items: None,
+                      now="2026-12-21T08:00:00+00:00")
+    assert rc == 0  # sorting failures don't fail the run; they're retried next time
+    saved = {d["id"]: d for d in json.loads(items.read_text())}
+    assert sum(d["sorted_by"] == "claude" for d in saved.values()) == 1
+    assert all(d["section"] for d in saved.values())
+    assert "1 not sorted yet" in sent[-1][1]
