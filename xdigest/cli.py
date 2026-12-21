@@ -108,6 +108,23 @@ def cmd_setup(_args) -> int:
     return 0
 
 
+def cmd_import_session(_args) -> int:
+    """Use the X login from your normal browser (auth_token + ct0 cookies) instead of signing in here."""
+    from .scrape.browser import ensure_logged_in, import_session, open_context
+
+    auth_token = getpass.getpass("auth_token cookie: ").strip()
+    ct0 = getpass.getpass("ct0 cookie: ").strip()
+    pw, ctx = open_context(headless=True)
+    try:
+        import_session(ctx, auth_token, ct0)
+        ensure_logged_in(ctx.pages[0] if ctx.pages else ctx.new_page())
+    finally:
+        ctx.close()
+        pw.stop()
+    print("Session imported and working.")
+    return 0
+
+
 def cmd_run(_args) -> int:
     return pipeline.run(_scrape, _publish)
 
@@ -128,6 +145,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="xdigest", description="Daily X bookmarks + self-DM digest")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup", help="log into X, store XChat PIN and site password").set_defaults(fn=cmd_setup)
+    sub.add_parser("import-session", help="reuse your browser's X login cookies").set_defaults(fn=cmd_import_session)
     sub.add_parser("run", help="scrape, categorize, build and push").set_defaults(fn=cmd_run)
     b = sub.add_parser("build", help="rebuild the site from saved items (no scraping)")
     b.add_argument("--push", action="store_true")

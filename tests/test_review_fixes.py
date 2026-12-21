@@ -115,13 +115,17 @@ class FakePage:
         if sel == dms.PIN_INPUT:
             return FakeLoc(self.pin_box)
         return FakeLoc(self.profile)
-    def type(self, s, delay=0): self.typed.append(s)
+    def type(self, s, delay=0):
+        self.typed.append(s)
+        if not self.pin_stays: self.pin_box = False
     def press(self, k):
         if not self.pin_stays: self.pin_box = False
     def click(self, *a, **k): pass
     def on(self, *a): pass
     def remove_listener(self, *a): pass
     def wheel(self, *a): pass
+    def evaluate(self, js): return [] if "article" in js else True
+    def get_by_role(self, *a, **k): return FakeLoc(False)
 
 
 def test_login_check_is_positive():
@@ -131,7 +135,7 @@ def test_login_check_is_positive():
 
 
 def test_bookmarks_no_response_raises():
-    with pytest.raises(ScrapeError, match="Bookmarks"):
+    with pytest.raises(ScrapeError, match="bookmarked posts"):
         bookmarks.scrape(FakePage(), set(), pace=0)
 
 
@@ -154,10 +158,13 @@ def test_pin_accepted(tmp_path, monkeypatch):
 
 
 # 7. exact self-conversation match
-def test_pick_self_conversation_exact():
-    rows = ["Bob\n@bobby\nhey", "Friend\n@friend\nhey @bob look", "Bob\n@bob\nmy note"]
-    assert dms.pick_self_conversation(rows, "bob") == 2
-    assert dms.pick_self_conversation(rows[:2], "bob") is None
+def test_self_chat_url_from_twid_cookie():
+    cookies = [{"name": "ct0", "value": "x"}, {"name": "twid", "value": "u%3D1701212456939569152"}]
+    uid = dms.my_user_id(cookies)
+    assert uid == "1701212456939569152"
+    assert dms.self_chat_url(uid) == "https://x.com/i/chat/1701212456939569152-1701212456939569152"
+    with pytest.raises(dms.ScrapeError):
+        dms.my_user_id([{"name": "ct0", "value": "x"}])
 
 
 # 9. stronger KDF, unchanged data => unchanged file
