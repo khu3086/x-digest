@@ -1,14 +1,16 @@
 (() => {
   const KEY = "xdigest-pw";
+  const SEEN = "xdigest-seen";
+  const PAGE = 15; // rows shown per section before "Show all"
   const $ = (id) => document.getElementById(id);
-  const store = {
-    get() { try { return localStorage.getItem(KEY); } catch { return null; } },
-    set(v) { try { localStorage.setItem(KEY, v); } catch {} },
-    clear() { try { localStorage.removeItem(KEY); } catch {} },
+  const local = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
   };
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
+  const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
 
   async function decrypt(blob, password) {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
@@ -20,7 +22,8 @@
   }
 
   let DATA = null;
-  const state = { tab: "all", q: "", tag: null };
+  let since = 0; // items saved after this are "new since your last visit"
+  const state = { kind: "all", q: "", open: new Set(), expanded: new Set() };
 
   async function unlock(password, remember) {
     const res = await fetch("data.enc.json", { cache: "no-store" });
@@ -29,115 +32,123 @@
       DATA = await decrypt(blob, password);
     } catch {
       $("err").textContent = "Wrong password";
-      store.clear();
+      local.del(KEY);
       return;
     }
-    if (remember) store.set(password);
+    if (remember) local.set(KEY, password);
+    markVisit();
     $("lock").hidden = true;
     $("app").hidden = false;
     render();
   }
 
-  const fmtDate = (s) => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
-  const tagLabel = (t) => t.includes(":") ? t.split(":").slice(1).join(":") : t;
+  // The "new" dots compare against the data version you saw last time. Reloading the same version
+  // keeps the same dots; a newer version moves the line forward. First visit on a device: nothing is new.
+  function markVisit() {
+    let seen = {};
+    try { seen = JSON.parse(local.get(SEEN) || "{}"); } catch {}
+    if (seen.gen === DATA.generated_at) {
+      since = seen.since || 0;
+    } else {
+      since = seen.gen ? Date.parse(seen.gen) : Date.parse(DATA.generated_at);
+      local.set(SEEN, JSON.stringify({ gen: DATA.generated_at, since }));
+    }
+  }
+
+  const time = (s) => { const t = Date.parse(s); return isNaN(t) ? 0 : t; };
+  const isNew = (it) => time(it.saved_at) > since;
+  const fmtDate = (s) => {
+    const d = new Date(s);
+    if (isNaN(d)) return "";
+    const opts = { day: "numeric", month: "short" };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+    return d.toLocaleDateString(undefined, opts);
+  };
+  const SOURCE = { bookmark: "Bookmark", dm: "Note to self", note: "Apple Notes" };
+  const mainUrl = (it) => safeUrl(it.source === "bookmark" ? it.url : ((it.links || [])[0] || {}).url || it.url);
 
   function matches(it) {
-    if (state.tab !== "all" && it.category !== state.tab) return false;
-    if (state.tag && !(it.tags || []).includes(state.tag)) return false;
+    if (state.kind !== "all" && it.kind !== state.kind) return false;
     if (!state.q) return true;
-    const hay = [it.title, it.text, it.author, ...(it.tags || []), ...(it.companies || []),
-      ...(it.links || []).map((l) => `${l.title} ${l.description} ${l.url}`)].join(" ").toLowerCase();
+    const hay = [it.title, it.text, it.author, ...(it.links || []).map((l) => `${l.title} ${l.url}`)].join(" ").toLowerCase();
     return state.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
   }
 
-  function card(it) {
-    const cat = DATA.categories[it.category] || it.category;
-    const links = (it.links || []).filter((l) => (l.title || l.url) !== it.title).slice(0, 3).map((l) =>
-      `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a>`).join("<br>");
-    const showText = it.text && it.text !== it.title;
-    const href = it.source === "bookmark" ? it.url : ((it.links || [])[0] || {}).url || it.url;
-    const title = /^https?:\/\//i.test(href || "")
-      ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(it.title)}</a>` : esc(it.title);
-    const badge = { bookmark: "Bookmark", dm: "DM", note: "Note" }[it.source] || it.source;
-    return `<article class="card">
-      <h3>${title}</h3>
-      ${showText ? `<p class="text">${esc(it.text)}</p>` : ""}
-      ${links ? `<div class="links">${links}</div>` : ""}
-      <div class="row">
-        <span class="badge">${esc(badge)}</span>
-        <span>${esc(cat)}</span>
-        ${it.source === "bookmark" ? `<span>@${esc(it.author)}</span>` : ""}
-        <span>saved ${esc(fmtDate(it.saved_at))}</span>
+  function row(it) {
+    const url = mainUrl(it);
+    const meta = [esc(SOURCE[it.source] || it.source)];
+    if (it.source === "bookmark" && it.author) meta.push("@" + esc(it.author));
+    const date = fmtDate(time(it.created_at) ? it.created_at : it.saved_at);
+    if (date) meta.push(esc(date));
+    if (url) meta.push(`<a href="${esc(url)}" target="_blank" rel="noopener">open ↗</a>`);
+    const open = state.open.has(it.id);
+    const links = (it.links || []).filter((l) => safeUrl(l.url) && safeUrl(l.url) !== url).slice(0, 4)
+      .map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a>`).join("");
+    return `<div class="row" data-id="${esc(it.id)}">
+      <div class="head" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="title">${isNew(it) ? '<span class="dot" title="New since your last visit"></span>' : ""}${esc(it.title)}<span class="kind">${esc(DATA.kinds[it.kind] || it.kind)}</span></div>
+        <div class="meta">${meta.join(" · ")}</div>
       </div>
-    </article>`;
+      ${open ? `<div class="full">${esc(it.text)}${links ? `<div class="links">${links}</div>` : ""}</div>` : ""}
+    </div>`;
   }
 
-  function companiesTable(items) {
-    const rows = [];
-    const seen = new Set();
-    for (const it of items) {
-      for (const name of it.companies || []) {
-        const k = name.toLowerCase();
-        if (seen.has(k)) continue;
-        seen.add(k);
-        const link = (it.links || []).find((l) => l.title && l.title.startsWith(name)) || (it.links || [])[0];
-        rows.push(`<tr><td><strong>${esc(name)}</strong></td>
-          <td>${esc((link && link.description) || it.title)}</td>
-          <td>${link ? `<a href="${esc(safeUrl(link.url))}" target="_blank" rel="noopener">site</a>` : ""}
-              · <a href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener">source</a></td>
-          <td>${esc(fmtDate(it.saved_at))}</td></tr>`);
-      }
-    }
-    const list = items.map(card).join("");
-    return `${rows.length ? `<h2>Companies list</h2><div class="tablewrap"><table>
-      <thead><tr><th>Company</th><th>What they do</th><th>Links</th><th>First saved</th></tr></thead>
-      <tbody>${rows.join("")}</tbody></table></div>` : ""}
-      <h2>Saved items</h2><div class="grid">${list || '<p class="empty">Nothing here yet.</p>'}</div>`;
-  }
+  const shownDate = (it) => time(it.created_at) || time(it.saved_at); // the date printed on the row
+  const byNewest = (a, b) => (isNew(b) - isNew(a)) || (shownDate(b) - shownDate(a));
 
   function render() {
-    const items = DATA.items;
-    const counts = { all: items.length };
-    for (const it of items) counts[it.category] = (counts[it.category] || 0) + 1;
-    $("meta").textContent = `${items.length} items · updated ${new Date(DATA.generated_at).toLocaleString()}`;
+    const items = DATA.items.filter((it) => it.kind in DATA.kinds); // drops note headings
+    const fresh = items.filter(isNew).length;
+    $("meta").textContent = `${items.length} items · ${fresh} new since your last visit · updated ${new Date(DATA.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
 
-    const tabs = [["all", "All"], ...Object.entries(DATA.categories)];
-    $("tabs").innerHTML = tabs.map(([id, label]) =>
-      `<button role="tab" data-tab="${esc(id)}" aria-selected="${state.tab === id}">${esc(label)}<span class="n">${counts[id] || 0}</span></button>`).join("");
-
-    const inTab = items.filter((it) => state.tab === "all" || it.category === state.tab);
-    const tagCounts = {};
-    for (const it of inTab) for (const t of it.tags || []) tagCounts[t] = (tagCounts[t] || 0) + 1;
-    const topTags = Object.entries(tagCounts).sort((a, b) => b[1] - a[1]).slice(0, 14);
-    $("chips").innerHTML = topTags.map(([t]) =>
-      `<button class="chip ${state.tag === t ? "on" : ""}" data-tag="${esc(t)}">${esc(tagLabel(t))}</button>`).join("");
+    const kindCounts = { all: items.length };
+    for (const it of items) kindCounts[it.kind] = (kindCounts[it.kind] || 0) + 1;
+    $("kinds").innerHTML = [["all", "Everything"], ...Object.entries(DATA.kinds)].map(([k, label]) =>
+      `<button data-kind="${esc(k)}" aria-pressed="${state.kind === k}">${esc(label)}<span class="n">${kindCounts[k] || 0}</span></button>`).join("");
 
     const shown = items.filter(matches);
-    const weekAgo = Date.now() - 7 * 864e5;
-    const fresh = shown.filter((it) => new Date(it.saved_at).getTime() >= weekAgo);
-    $("fresh").innerHTML = fresh.length && !state.q
-      ? `<h2>New this week · ${fresh.length}</h2><div class="strip">${fresh.slice(0, 12).map(card).join("")}</div>` : "";
+    const groups = Object.keys(DATA.sections).map((s) => [s, shown.filter((it) => it.section === s).sort(byNewest)])
+      .filter(([, g]) => g.length);
+    $("jump").innerHTML = groups.map(([s, g]) => `<a href="#sec-${esc(s)}">${esc(DATA.sections[s])} (${g.length})</a>`).join("");
 
-    $("list").innerHTML = state.tab === "companies"
-      ? companiesTable(shown)
-      : `<h2>${state.q || state.tag ? `${shown.length} results` : "Everything"}</h2>
-         <div class="grid">${shown.map(card).join("") || '<p class="empty">Nothing here yet.</p>'}</div>`;
+    const searching = !!state.q;
+    $("list").innerHTML = groups.map(([s, g]) => {
+      const all = searching || state.expanded.has(s);
+      const visible = all ? g : g.slice(0, PAGE);
+      const more = g.length - visible.length;
+      return `<section id="sec-${esc(s)}">
+        <h2><span>${esc(DATA.sections[s])}</span><span>${g.length}</span></h2>
+        ${visible.map(row).join("")}
+        ${more ? `<button class="more" data-expand="${esc(s)}">Show all ${g.length}</button>` : ""}
+      </section>`;
+    }).join("") || '<p class="empty">Nothing matches.</p>';
   }
 
-  $("tabs").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-tab]");
-    if (!b) return;
-    state.tab = b.dataset.tab; state.tag = null; render();
+  function toggleRow(head) {
+    const id = head.closest(".row").dataset.id;
+    state.open.has(id) ? state.open.delete(id) : state.open.add(id);
+    render();
+  }
+
+  $("list").addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    const more = e.target.closest("[data-expand]");
+    if (more) { state.expanded.add(more.dataset.expand); render(); return; }
+    const head = e.target.closest(".head");
+    if (head) toggleRow(head);
   });
-  $("chips").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-tag]");
-    if (!b) return;
-    state.tag = state.tag === b.dataset.tag ? null : b.dataset.tag; render();
+  $("list").addEventListener("keydown", (e) => {
+    const head = e.target.closest(".head");
+    if (head && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleRow(head); }
+  });
+  $("kinds").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-kind]");
+    if (b) { state.kind = b.dataset.kind; render(); }
   });
   $("q").addEventListener("input", (e) => { state.q = e.target.value.trim(); render(); });
   $("unlock").addEventListener("submit", (e) => { e.preventDefault(); $("err").textContent = ""; unlock($("pw").value, true); });
-  $("lockbtn").addEventListener("click", () => { store.clear(); location.reload(); });
+  $("lockbtn").addEventListener("click", () => { local.del(KEY); location.reload(); });
 
-  const saved = store.get();
+  const saved = local.get(KEY);
   if (saved) unlock(saved, false);
 })();

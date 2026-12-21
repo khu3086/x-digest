@@ -27,5 +27,6 @@ def test_build_writes_files_no_plaintext(tmp_path):
             assert b"SECRET-NOTE-123" not in data and b"SECRET-TITLE" not in data
     payload = json.loads(decrypt(json.loads((tmp_path / "data.enc.json").read_text()), "pw"))
     assert payload["items"][0]["title"] == "SECRET-TITLE"
-    assert payload["categories"]["misc"] == "Interesting (Misc)"
+    assert payload["sections"]["misc"] == "Misc & Curiosities"
+    assert payload["kinds"]["read"] == "Read later"
     assert payload["generated_at"] == "2026-12-21T08:00:00+00:00"

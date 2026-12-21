@@ -12,6 +12,7 @@ from . import paths, pipeline, schedule, secrets
 from .publish import publish
 from .site_build import build
 from .rules import load_rules
+from .sorter import is_sorted, sort_items
 from .store import load_items, load_overrides, save_items
 
 SITE_DIR = paths.REPO / "docs"
@@ -146,6 +147,29 @@ def cmd_build(args) -> int:
     return 0
 
 
+def cmd_sort(args) -> int:
+    """Sort items with Claude: the ones not sorted yet, or all of them with --all."""
+    items = load_items(paths.ITEMS)
+    overrides = load_overrides(paths.OVERRIDES)
+    pipeline.recategorize(items, overrides, load_rules())
+    if args.all:  # keeps each item's current sort if its batch fails
+        todo = len(items)
+        print(f"Sorting {todo} items with Claude…")
+        done, errors = sort_items(items)
+        pipeline.apply_section_overrides(items, overrides)
+    else:
+        todo = sum(not is_sorted(i) for i in items)
+        print(f"Sorting {todo} items with Claude…")
+        done, errors = pipeline.sort_unsorted(items, overrides)
+    save_items(paths.ITEMS, items)
+    for e in errors:
+        print("  failed batch:", e)
+    print(f"Sorted {done}/{todo}.")
+    _publish(items, push=args.push)
+    print(f"Built {SITE_DIR}")
+    return 0 if not errors else 1
+
+
 def main(argv=None) -> int:
     paths.ensure()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -158,6 +182,10 @@ def main(argv=None) -> int:
     b = sub.add_parser("build", help="rebuild the site from saved items (no scraping)")
     b.add_argument("--push", action="store_true")
     b.set_defaults(fn=cmd_build)
+    so = sub.add_parser("sort", help="sort items with Claude (unsorted ones, or --all), then rebuild")
+    so.add_argument("--all", action="store_true", help="re-sort everything, not just unsorted items")
+    so.add_argument("--push", action="store_true")
+    so.set_defaults(fn=cmd_sort)
     s = sub.add_parser("install-schedule", help="run daily via launchd")
     s.add_argument("--hour", type=int, default=8)
     s.set_defaults(fn=lambda a: schedule.install(a.hour) or 0)
