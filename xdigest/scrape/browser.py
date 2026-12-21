@@ -2,9 +2,15 @@ from __future__ import annotations
 
 from .. import paths
 
+PROFILE_LINK = 'a[data-testid="AppTabBar_Profile_Link"]'
+
 
 class LoginRequired(Exception):
     pass
+
+
+class ScrapeError(Exception):
+    """The page loaded but yielded nothing we recognise: X probably changed something."""
 
 
 def open_context(headless: bool):
@@ -19,7 +25,9 @@ def open_context(headless: bool):
 
 
 def ensure_logged_in(page) -> None:
+    """Positive check: a logged-in X page shows the profile tab. Anything else (login, lock, challenge) fails."""
     page.goto("https://x.com/home", wait_until="domcontentloaded")
-    page.wait_for_timeout(4000)
-    if "/login" in page.url or "/i/flow/login" in page.url or page.url.rstrip("/") in ("https://x.com", "https://twitter.com"):
+    try:
+        page.locator(PROFILE_LINK).first.wait_for(timeout=20000)
+    except Exception:
         raise LoginRequired(page.url)

@@ -46,9 +46,10 @@ def _haystack(item: Item) -> str:
 
 def classify(item: Item, rules: dict) -> tuple[str, list[str]]:
     text_lower = item.text.lower()
-    for tag, cat in rules.get("hashtags", {}).items():
-        if re.search(re.escape(tag.lower()) + r"(?!\w)", text_lower):
-            return cat, [tag]
+    if item.source == "dm":  # manual #tags are the user's own notes-to-self, not other people's tweets
+        for tag, cat in rules.get("hashtags", {}).items():
+            if re.search(r"(?<![\w#])" + re.escape(tag.lower()) + r"(?![\w-])", text_lower):
+                return cat, [tag]
 
     order = list(rules["categories"])
     scores = {c: 0 for c in order}

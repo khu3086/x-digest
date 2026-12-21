@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import logging
 import os
 import sys
@@ -10,9 +11,27 @@ from datetime import datetime, timezone
 from . import paths, pipeline, schedule, secrets
 from .publish import publish
 from .site_build import build
-from .store import load_items
+from .rules import load_rules
+from .store import load_items, load_overrides, save_items
 
 SITE_DIR = paths.REPO / "docs"
+MIN_PASSWORD = 10
+
+
+def valid_site_password(pw: str) -> bool:
+    return len(pw) >= MIN_PASSWORD
+
+
+def _load_state() -> dict:
+    f = paths.STATE_DIR / "state.json"
+    try:
+        return json.loads(f.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(state: dict) -> None:
+    (paths.STATE_DIR / "state.json").write_text(json.dumps(state, indent=1))
 
 
 def _now() -> str:
@@ -33,17 +52,33 @@ def _scrape(known: set[str]):
     from .scrape.browser import ensure_logged_in, open_context
 
     headless = os.environ.get("XDIGEST_HEADED") != "1"
+    state = _load_state()
+    items, errors = [], []
     pw, ctx = open_context(headless=headless)
     try:
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        ensure_logged_in(page)
-        items = bookmarks.scrape(page, known)
+        ensure_logged_in(page)  # LoginRequired aborts the whole run
+        try:
+            found, reached_end = bookmarks.scrape(page, known, backfill=not state.get("bookmarks_backfill_done"))
+            items += found
+            if reached_end and not state.get("bookmarks_backfill_done"):
+                state["bookmarks_backfill_done"] = True
+                _save_state(state)
+        except Exception as e:
+            logging.exception("bookmarks failed")
+            errors.append(f"bookmarks: {type(e).__name__}: {e}")
         if os.environ.get("XDIGEST_SKIP_DMS") != "1":
-            items += dms.scrape(page, secrets.get(secrets.PIN), known)
-        return items
+            try:
+                items += dms.scrape(page, secrets.get(secrets.PIN), known)
+            except Exception as e:
+                logging.exception("dms failed")
+                errors.append(f"dms: {type(e).__name__}: {e}")
     finally:
         ctx.close()
         pw.stop()
+    if errors:
+        raise pipeline.PartialScrape(items, errors)
+    return items
 
 
 def cmd_setup(_args) -> int:
@@ -59,7 +94,14 @@ def cmd_setup(_args) -> int:
     pin = getpass.getpass("XChat PIN (leave empty to keep current): ")
     if pin:
         secrets.set(secrets.PIN, pin)
-    site = getpass.getpass("Website password (leave empty to keep current): ")
+    if pin:
+        from .scrape.dms import clear_pin_marker
+        clear_pin_marker()
+    while True:
+        site = getpass.getpass(f"Website password, at least {MIN_PASSWORD} characters (empty = keep current): ")
+        if not site or valid_site_password(site):
+            break
+        print("Too short. The encrypted data is public, so use a long passphrase.")
     if site:
         secrets.set(secrets.SITE_PASSWORD, site)
     print("Saved. Try it now with: xdigest run")
@@ -71,7 +113,10 @@ def cmd_run(_args) -> int:
 
 
 def cmd_build(args) -> int:
-    _publish(load_items(paths.ITEMS), push=args.push)
+    items = load_items(paths.ITEMS)
+    pipeline.recategorize(items, load_overrides(paths.OVERRIDES), load_rules())
+    save_items(paths.ITEMS, items)
+    _publish(items, push=args.push)
     print(f"Built {SITE_DIR}")
     return 0
 

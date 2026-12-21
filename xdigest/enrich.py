@@ -5,12 +5,15 @@ import logging
 import re
 import urllib.request
 from typing import Callable, Optional
+from urllib.parse import urlparse
 
 from .models import Item
 
 log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (Macintosh) x-digest"
 MAX_BYTES = 512 * 1024
+
+X_HOSTS = {"x.com", "twitter.com", "mobile.twitter.com", "t.co"}
 
 Fetch = Callable[[str], "tuple[str, Optional[str]]"]
 
@@ -58,5 +61,6 @@ def enrich_links(items: list[Item], fetch: Fetch | None = None, timeout: int = 8
                 log.info("enrich failed for %s: %s", link.url, e)
                 continue
             link.url = final or link.url
-            if html:
+            host = (urlparse(link.url).hostname or "").lower().removeprefix("www.")
+            if html and host not in X_HOSTS:  # X pages are a JS shell titled just "X"
                 link.title, link.description = parse_meta(html)

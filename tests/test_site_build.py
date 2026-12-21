@@ -6,7 +6,7 @@ from xdigest.site_build import build, decrypt, encrypt
 
 def test_encrypt_roundtrip():
     blob = encrypt(b"hello", "pw")
-    assert blob["v"] == 1 and blob["iter"] == 310000
+    assert blob["v"] == 1 and blob["iter"] == 600000
     assert decrypt(blob, "pw") == b"hello"
 
 

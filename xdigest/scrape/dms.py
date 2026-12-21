@@ -11,7 +11,10 @@ import random
 import re
 from urllib.parse import urlparse
 
+from .. import paths
 from ..models import Item, Link
+from .browser import ScrapeError
+from .scroll import ScrollTracker
 
 log = logging.getLogger(__name__)
 
@@ -31,10 +34,10 @@ EXTRACT_JS = r"""
     const root = n.closest('[data-testid="messageEntry"]') || n.closest('[data-testid^="message-"]') || n;
     if (seen.has(root)) continue; seen.add(root);
     const t = root.querySelector('time');
-    const textEl = root.querySelector('[data-testid="message-text"], [data-testid="tweetText"]') || root;
+    const textEl = root.querySelector('[data-testid="message-text"], [data-testid="tweetText"]');
     out.push({
-      id: root.getAttribute('data-message-id') || root.id || '',
-      text: (textEl.innerText || '').trim(),
+      id: root.getAttribute('data-message-id') || '',
+      text: textEl ? (textEl.innerText || '').trim() : '',
       time: t ? (t.getAttribute('datetime') || '') : '',
       links: [...root.querySelectorAll('a[href]')].map(a => a.href),
     });
@@ -42,6 +45,21 @@ EXTRACT_JS = r"""
   return out;
 }
 """
+
+PIN_MARKER = "pin_rejected"
+
+
+class PinRejected(Exception):
+    pass
+
+
+def _marker():
+    return paths.STATE_DIR / PIN_MARKER
+
+
+def clear_pin_marker() -> None:
+    _marker().unlink(missing_ok=True)
+
 
 TCO = re.compile(r"\s*https?://t\.co/\w+")
 SKIP_HOSTS = ("x.com", "twitter.com", "t.co")
@@ -67,7 +85,9 @@ def parse_messages(raw: list[dict], self_handle: str) -> list[Item]:
                 links.append(u)
         if not text and not links:
             continue
-        mid = r.get("id") or "h" + hashlib.sha1(f"{r.get('time')}|{r.get('text')}".encode()).hexdigest()[:16]
+        if not r.get("id") and not r.get("time"):
+            continue  # no stable identity: hashing volatile UI text would re-add it every run
+        mid = r.get("id") or "h" + hashlib.sha1(f"{r.get('time')}|{text}|{'|'.join(links)}".encode()).hexdigest()[:16]
         items.append(Item(id=f"dm:{mid}", source="dm", text=text, url=MESSAGES_URL, author=self_handle,
                           created_at=r.get("time") or "", links=[Link(url=u) for u in links]))
     return items
@@ -84,25 +104,39 @@ def _unlock(page, pin: str | None) -> None:
         box.wait_for(timeout=6000)
     except Exception:
         return  # no passcode prompt
+    if _marker().exists():
+        raise PinRejected("XChat PIN was rejected earlier; not retrying (run `xdigest setup`)")
     if not pin:
-        raise RuntimeError("XChat asked for a PIN but none is stored (run `xdigest setup`)")
+        raise PinRejected("XChat asked for a PIN but none is stored (run `xdigest setup`)")
     box.click()
     page.keyboard.type(pin, delay=120)
     page.keyboard.press("Enter")
-    page.wait_for_timeout(4000)
+    page.wait_for_timeout(5000)
+    if page.locator(PIN_INPUT).first.is_visible():
+        paths.STATE_DIR.mkdir(parents=True, exist_ok=True)
+        _marker().write_text("XChat rejected the stored PIN. Run `xdigest setup` to store the right one.\n")
+        raise PinRejected("XChat rejected the stored PIN (run `xdigest setup`)")
+
+
+def pick_self_conversation(rows: list[str], handle: str) -> int | None:
+    """Index of the row whose name/handle lines (not the message preview) are exactly the user."""
+    tok = re.compile(rf"(?<![\w@])@{re.escape(handle)}(?![\w])", re.I)
+    for i, row in enumerate(rows):
+        head = "\n".join(row.strip().splitlines()[:2])
+        if tok.search(head) or re.search(r"\(you\)|note to self", head, re.I):
+            return i
+    return None
 
 
 def _open_self_conversation(page, handle: str) -> None:
     convs = page.locator(CONVERSATION)
     convs.first.wait_for(timeout=20000)
-    for i in range(convs.count()):
-        c = convs.nth(i)
-        txt = (c.inner_text() or "").lower()
-        if f"@{handle.lower()}" in txt or "(you)" in txt or "note to self" in txt:
-            c.click()
-            page.wait_for_timeout(3000)
-            return
-    raise RuntimeError("Could not find your conversation with yourself in XChat")
+    rows = [convs.nth(i).inner_text() or "" for i in range(convs.count())]
+    idx = pick_self_conversation(rows, handle)
+    if idx is None:
+        raise ScrapeError("Could not find your conversation with yourself in XChat")
+    convs.nth(idx).click()
+    page.wait_for_timeout(3000)
 
 
 def scrape(page, pin: str | None, known_ids: set[str], max_scrolls: int = 200, pace: float = 1.5) -> list[Item]:
@@ -112,29 +146,18 @@ def scrape(page, pin: str | None, known_ids: set[str], max_scrolls: int = 200, p
     _unlock(page, pin)
     _open_self_conversation(page, handle)
 
-    found: dict[str, Item] = {}
-    idle = 0
-    for _ in range(max_scrolls):
-        batch = parse_messages(page.evaluate(EXTRACT_JS), handle)
-        added = 0
-        hit_known = False
-        for it in batch:
-            if it.id in known_ids:
-                hit_known = True
-            elif it.id not in found:
-                found[it.id] = it
-                added += 1
-        if hit_known:
+    tracker = ScrollTracker(known_ids, backfill=False)
+    for n in range(max_scrolls):
+        raw = page.evaluate(EXTRACT_JS)
+        if n == 0 and not raw:
+            raise ScrapeError("XChat conversation opened but no messages were readable (layout changed or still locked?)")
+        if tracker.feed(parse_messages(raw, handle)) != "continue":
             break
-        idle = idle + 1 if added == 0 else 0
-        if idle >= 3:
-            break
-        scroller = page.locator(SCROLLER).first
         try:
-            scroller.hover(timeout=3000)
+            page.locator(SCROLLER).first.hover(timeout=3000)
         except Exception:
             pass
         page.mouse.wheel(0, -2500)  # older messages are above
-        page.wait_for_timeout(int((pace + random.uniform(-0.5, 0.5)) * 1000))
-    log.info("dms: %d new", len(found))
-    return list(found.values())
+        page.wait_for_timeout(int(max(pace + random.uniform(-0.5, 0.5), 0) * 1000))
+    log.info("dms: %d new", len(tracker.found))
+    return tracker.found

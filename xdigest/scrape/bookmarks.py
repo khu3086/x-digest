@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import html
 import logging
 import random
 import re
 from datetime import datetime
 
 from ..models import Item, Link
+from .browser import ScrapeError
+from .scroll import ScrollTracker
 
 log = logging.getLogger(__name__)
 BOOKMARKS_URL = "https://x.com/i/bookmarks"
@@ -33,7 +36,7 @@ def _iso(created: str) -> str:
 def _to_item(t: dict) -> Item:
     legacy = t["legacy"]
     note = (((t.get("note_tweet") or {}).get("note_tweet_results") or {}).get("result") or {}).get("text")
-    text = TCO.sub("", note or legacy.get("full_text", "")).strip()
+    text = html.unescape(TCO.sub("", note or legacy.get("full_text", ""))).strip()
     urls = [u.get("expanded_url") for u in (legacy.get("entities") or {}).get("urls", []) if u.get("expanded_url")]
     author = _author(t)
     return Item(
@@ -64,42 +67,55 @@ def parse_timeline(payload: dict) -> list[Item]:
     return items
 
 
-def scrape(page, known_ids: set[str], max_scrolls: int = 400, pace: float = 1.5) -> list[Item]:
-    batches: list[list[Item]] = []
+def is_end_page(payload: dict) -> bool:
+    """X's last bookmarks page contains only cursor entries and no tweets."""
+    entries: list = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("entries"), list):
+                entries.extend(node["entries"])
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(payload)
+    return bool(entries) and all(str(e.get("entryId", "")).startswith("cursor-") for e in entries)
+
+
+def scrape(page, known_ids: set[str], backfill: bool = False, max_scrolls: int = 400,
+           pace: float = 1.5) -> tuple[list[Item], bool]:
+    """Returns (new items, reached_end). Raises ScrapeError if X sent no bookmarks data at all."""
+    responses: list[dict] = []
 
     def on_response(resp):
         if "/Bookmarks" in resp.url and resp.request.resource_type in ("xhr", "fetch"):
             try:
-                batches.append(parse_timeline(resp.json()))
+                responses.append(resp.json())
             except Exception as e:
-                log.warning("could not parse bookmarks response: %s", e)
+                log.warning("could not read bookmarks response: %s", e)
 
     page.on("response", on_response)
-    page.goto(BOOKMARKS_URL, wait_until="domcontentloaded")
-    page.wait_for_timeout(4000)
-
-    found: dict[str, Item] = {}
-    consumed = 0
-    idle = 0
-    for _ in range(max_scrolls):
-        new_batches = batches[consumed:]
-        consumed = len(batches)
-        hit_known = False
-        added = 0
-        for batch in new_batches:
-            for it in batch:
-                if it.id in known_ids:
-                    hit_known = True
-                elif it.id not in found:
-                    found[it.id] = it
-                    added += 1
-        if hit_known:
-            break
-        idle = idle + 1 if added == 0 else 0
-        if idle >= 3:
-            break
-        page.mouse.wheel(0, 2500)
-        page.wait_for_timeout(int((pace + random.uniform(-0.5, 0.5)) * 1000))
-    page.remove_listener("response", on_response)
-    log.info("bookmarks: %d new", len(found))
-    return list(found.values())
+    try:
+        page.goto(BOOKMARKS_URL, wait_until="domcontentloaded")
+        page.wait_for_timeout(4000)
+        tracker = ScrollTracker(known_ids, backfill)
+        consumed = 0
+        for _ in range(max_scrolls):
+            fresh, consumed = responses[consumed:], len(responses)
+            batch = [it for r in fresh for it in parse_timeline(r)]
+            verdict = tracker.feed(batch, end=any(is_end_page(r) for r in fresh))
+            if verdict != "continue":
+                break
+            page.mouse.wheel(0, 2500)
+            page.wait_for_timeout(int(max(pace + random.uniform(-0.5, 0.5), 0) * 1000))
+        else:
+            log.warning("bookmarks: hit scroll cap (%d); will continue backfill next run", max_scrolls)
+    finally:
+        page.remove_listener("response", on_response)
+    if not responses:
+        raise ScrapeError("No Bookmarks data captured from x.com (page layout or API changed?)")
+    log.info("bookmarks: %d new, reached_end=%s", len(tracker.found), tracker.reached_end)
+    return tracker.found, tracker.reached_end

@@ -63,11 +63,11 @@ def test_run_other_error_returns_1_and_logs(state):
     assert any(pipeline.paths.LOGS.glob("run-*.log"))
 
 
-def test_process_classifies_only_new():
+def test_process_returns_only_new_and_classifies_all():
     old = mk("dm:old", "Acme raised Series A"); old.category = "misc"; old.saved_at = "2026-01-01"
     all_, new = pipeline.process([old], [mk("dm:new", "new paper preprint")], {}, load_rules(),
                                  now="2026-12-21", enrich=lambda i: None)
-    assert old.category == "misc"
+    assert old.category == "companies"  # rules re-applied to existing items (review fix #2)
     assert [i.id for i in new] == ["dm:new"] and new[0].category == "research"
 
 
