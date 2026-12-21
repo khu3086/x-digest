@@ -1,0 +1,41 @@
+# Edit this file to change how items are sorted. Order of `categories` breaks ties.
+categories:
+  research: Research
+  projects: Projects
+  companies: Companies
+  tools: Tools
+  toread: To Read
+  misc: Interesting (Misc)
+fallback: misc
+
+# Start a self-DM with one of these to force its category.
+hashtags:
+  "#research": research
+  "#project": projects
+  "#projects": projects
+  "#co": companies
+  "#company": companies
+  "#tool": tools
+  "#read": toread
+  "#misc": misc
+
+# Link domains (weight 3). A domain matches itself and its subdomains; entries may include a path prefix.
+domains:
+  research: [arxiv.org, ssrn.com, biorxiv.org, medrxiv.org, scholar.google.com, openreview.net, nature.com, science.org, paperswithcode.com]
+  tools: [github.com, huggingface.co, producthunt.com, npmjs.com, pypi.org]
+  companies: [crunchbase.com, ycombinator.com/companies, pitchbook.com, techcrunch.com]
+  toread: [substack.com, medium.com, paulgraham.com, youtube.com, youtu.be]
+
+# Keywords (weight 1 each), case-insensitive, whole words.
+keywords:
+  research: [paper, study, "we propose", preprint, benchmark, dataset, findings]
+  companies: [raised, "series a", "series b", "seed round", funding, acquires, acquired, valuation, "yc w", "yc s", startup, founders]
+  tools: ["open source", "open-source", repo, cli, library, framework, sdk, plugin]
+  projects: ["idea:", build, todo, "side project", project, mvp, weekend]
+  toread: [thread, essay, "long read", blog, podcast]
+
+# $TICKER cashtags add weight 2 to this category.
+cashtag_category: companies
+
+# Domains never treated as company homepages.
+not_companies: [x.com, twitter.com, t.co, google.com, wikipedia.org, nytimes.com, bloomberg.com, reuters.com, wsj.com, ft.com, theverge.com, linkedin.com, instagram.com, reddit.com, news.ycombinator.com]
