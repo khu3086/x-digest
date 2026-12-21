@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Saved on X</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <section id="lock" class="lock">
+    <form id="unlock">
+      <h1>Saved on X</h1>
+      <p class="muted">Bookmarks and notes-to-self, sorted daily.</p>
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password" autofocus>
+      <button type="submit">Unlock</button>
+      <p id="err" class="err" role="alert"></p>
+    </form>
+  </section>
+
+  <main id="app" hidden>
+    <header>
+      <div class="top">
+        <h1>Saved on X</h1>
+        <button id="lockbtn" class="ghost" title="Forget password on this device">Lock</button>
+      </div>
+      <p id="meta" class="muted"></p>
+      <input id="q" type="search" placeholder="Search titles, text, authors, tags…">
+      <nav id="tabs" role="tablist"></nav>
+      <div id="chips" class="chips"></div>
+    </header>
+    <section id="fresh" class="fresh"></section>
+    <section id="list" class="list"></section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
