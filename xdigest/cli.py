@@ -8,7 +8,7 @@ import os
 import sys
 from datetime import datetime, timezone
 
-from . import paths, pipeline, schedule, secrets
+from . import notify, paths, pipeline, schedule, secrets, tidbit
 from .publish import publish
 from .site_build import build
 from .rules import load_rules
@@ -134,8 +134,49 @@ def cmd_import_session(_args) -> int:
     return 0
 
 
+def _publish_and_forward(items) -> None:
+    _publish(items)
+    # Tidbit is a copy: a failure there is reported but never fails the digest run.
+    try:
+        done, errors = tidbit.forward(items)
+    except Exception as e:  # noqa: BLE001
+        done, errors = 0, [f"{type(e).__name__}: {e}"]
+    if done:
+        logging.info("sent %d items to Tidbit", done)
+    if errors:
+        logging.error("tidbit: %s", "; ".join(errors))
+        notify.send("X digest → Tidbit failed", "; ".join(errors)[:200] + " (retried next run)")
+
+
 def cmd_run(_args) -> int:
-    return pipeline.run(_scrape, _publish)
+    return pipeline.run(_scrape, _publish_and_forward)
+
+
+def cmd_tidbit_setup(args) -> int:
+    secret = getpass.getpass("Tidbit ingest secret: ").strip()
+    if not secret:
+        print("No secret given; nothing changed.")
+        return 1
+    items = load_items(paths.ITEMS)
+    tidbit.setup(secret, items, backfill=args.backfill)
+    print("Saved. New items go to Tidbit on each run" + (" (existing ones too, on the next push)." if args.backfill else "."))
+    return 0
+
+
+def cmd_tidbit_archive(_args) -> int:
+    done, errors = tidbit.archive(load_items(paths.ITEMS))
+    for e in errors:
+        print("  failed:", e)
+    print(f"{done} older items are on the X Digest page in Tidbit (not in the feed).")
+    return 0 if not errors else 1
+
+
+def cmd_tidbit_push(_args) -> int:
+    done, errors = tidbit.forward(load_items(paths.ITEMS))
+    for e in errors:
+        print("  failed:", e)
+    print(f"Sent {done} items to Tidbit.")
+    return 0 if not errors else 1
 
 
 def cmd_build(args) -> int:
@@ -186,6 +227,12 @@ def main(argv=None) -> int:
     so.add_argument("--all", action="store_true", help="re-sort everything, not just unsorted items")
     so.add_argument("--push", action="store_true")
     so.set_defaults(fn=cmd_sort)
+    ts = sub.add_parser("tidbit-setup", help="store the Tidbit ingest secret and start forwarding items")
+    ts.add_argument("--backfill", action="store_true", help="also send the items already in the digest")
+    ts.set_defaults(fn=cmd_tidbit_setup)
+    sub.add_parser("tidbit-push", help="send items not yet in Tidbit now").set_defaults(fn=cmd_tidbit_push)
+    sub.add_parser("tidbit-archive", help="put older items on the X Digest page in Tidbit, not the feed").set_defaults(
+        fn=cmd_tidbit_archive)
     s = sub.add_parser("install-schedule", help="run daily via launchd")
     s.add_argument("--hour", type=int, default=8)
     s.set_defaults(fn=lambda a: schedule.install(a.hour) or 0)

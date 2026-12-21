@@ -32,6 +32,24 @@ are kept but not shown.
   `~/Library/Application Support/x-digest/overrides.json` (ids look like `bm:123…` / `dm:…` / `note:…`),
   then `xdigest build --push`.
 
+## Tidbit
+
+Each run also sends new items to your Tidbit feed as private posts (`xdigest/tidbit.py`).
+
+- Every item becomes a note post: its own text, as written, never sent to an AI model. The section is the topic label.
+- An item linking to an outside page also sends the page's URL, so Tidbit can summarise it as a second post.
+  Pages Tidbit can't read (tool pages, paywalls) are skipped there, but the note still arrives.
+- Note headings and lines under five words are not sent.
+
+```bash
+.venv/bin/xdigest tidbit-setup [--backfill]  # store the ingest secret in Keychain; --backfill also sends existing items
+.venv/bin/xdigest tidbit-push                # send anything not sent yet, now
+.venv/bin/xdigest tidbit-archive             # put the items from before setup on the X Digest page only, not the feed
+```
+
+Sent ids are kept in `~/Library/Application Support/x-digest/tidbit_sent.json`. If Tidbit is unreachable,
+the digest still publishes, you get a notification, and the items are retried next run.
+
 ## When something breaks
 
 You get a macOS notification. Logs: `~/Library/Application Support/x-digest/logs/`.
