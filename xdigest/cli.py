@@ -76,6 +76,14 @@ def _scrape(known: set[str]):
     finally:
         ctx.close()
         pw.stop()
+    pattern = load_rules().get("apple_notes_title")
+    if pattern and os.environ.get("XDIGEST_SKIP_NOTES") != "1":
+        try:
+            from .sources import apple_notes
+            items += apple_notes.scrape(pattern)
+        except Exception as e:
+            logging.exception("apple notes failed")
+            errors.append(f"notes: {type(e).__name__}: {e}")
     if errors:
         raise pipeline.PartialScrape(items, errors)
     return items

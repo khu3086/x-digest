@@ -45,6 +45,9 @@ def _haystack(item: Item) -> str:
 
 
 def classify(item: Item, rules: dict) -> tuple[str, list[str]]:
+    fixed = (rules.get("source_categories") or {}).get(item.source)
+    if fixed:
+        return fixed, list(item.tags)
     text_lower = item.text.lower()
     if item.source == "dm":  # manual #tags are the user's own notes-to-self, not other people's tweets
         for tag, cat in rules.get("hashtags", {}).items():

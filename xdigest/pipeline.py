@@ -13,6 +13,7 @@ from .scrape.browser import LoginRequired
 from .store import apply_overrides, load_items, load_overrides, merge, save_items
 
 log = logging.getLogger(__name__)
+LIVE_SOURCES = {"note"}  # mirror the source's current state instead of keeping everything forever
 
 
 class PartialScrape(Exception):
@@ -25,6 +26,11 @@ class PartialScrape(Exception):
 
 def process(existing: list[Item], scraped: list[Item], overrides: dict, rules: dict, now: str,
             enrich: Callable[[list[Item]], None] | None = None) -> tuple[list[Item], list[Item]]:
+    # A live source that was read this run replaces its old items (deleted lines disappear);
+    # if it wasn't read (failure / nothing returned), its old items are kept.
+    live = {i.source for i in scraped if i.source in LIVE_SOURCES}
+    current = {i.id for i in scraped}
+    existing = [e for e in existing if e.source not in live or e.id in current]
     all_items, new = merge(existing, scraped, now)
     (enrich or enrich_links)(new)
     recategorize(all_items, overrides, rules)

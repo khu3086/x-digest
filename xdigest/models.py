@@ -14,7 +14,7 @@ class Link:
 @dataclass
 class Item:
     id: str
-    source: Literal["bookmark", "dm"]
+    source: Literal["bookmark", "dm", "note"]
     text: str
     url: str
     author: str

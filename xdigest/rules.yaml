@@ -5,8 +5,16 @@ categories:
   companies: Companies
   tools: Tools
   toread: To Read
+  ideas: Content Ideas
   misc: Interesting (Misc)
 fallback: misc
+
+# Every item from these sources goes straight to this category (rules below are skipped).
+source_categories:
+  note: ideas
+
+# Apple Notes whose title contains this text are read daily, one card per line.
+apple_notes_title: content ideas
 
 # Start a self-DM with one of these to force its category.
 hashtags:
