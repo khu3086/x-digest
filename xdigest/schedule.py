@@ -11,12 +11,20 @@ LABEL = "com.xdigest.daily"
 PLIST = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
 
 
+# Extra tries later in the day: `run` exits at once if today's run already succeeded, so these only
+# matter when the morning run failed (Mac asleep, network down, X slow).
+RETRY_HOURS = (12, 17, 21)
+
+
 def plist_dict(hour: int = 8, minute: int = 0) -> dict:
+    hours = [hour] + [h for h in RETRY_HOURS if h > hour]
     return {
         "Label": LABEL,
-        "ProgramArguments": [str(paths.REPO / ".venv/bin/xdigest"), "run"],
+        # caffeinate keeps the Mac awake (and online) until the run ends; without it a wake for the
+        # 08:00 job can fall back asleep mid-run and every network call times out.
+        "ProgramArguments": ["/usr/bin/caffeinate", "-i", "-s", str(paths.REPO / ".venv/bin/xdigest"), "run", "--scheduled"],
         "WorkingDirectory": str(paths.REPO),
-        "StartCalendarInterval": {"Hour": hour, "Minute": minute},
+        "StartCalendarInterval": [{"Hour": h, "Minute": minute} for h in hours],
         "StandardOutPath": str(paths.LOGS / "launchd.out.log"),
         "StandardErrorPath": str(paths.LOGS / "launchd.err.log"),
         "EnvironmentVariables": {"PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:" + str(Path.home() / ".local/bin")},

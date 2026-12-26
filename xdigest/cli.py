@@ -135,8 +135,15 @@ def cmd_import_session(_args) -> int:
 
 
 def _publish_and_forward(items) -> None:
-    _publish(items)
-    # Tidbit is a copy: a failure there is reported but never fails the digest run.
+    # Tidbit goes first and on its own: a failed site push must not hold back the feed, and a Tidbit
+    # failure is reported but never fails the digest run.
+    try:
+        _forward(items)
+    finally:
+        _publish(items)
+
+
+def _forward(items) -> None:
     try:
         done, errors = tidbit.forward(items)
     except Exception as e:  # noqa: BLE001
@@ -148,8 +155,41 @@ def _publish_and_forward(items) -> None:
         notify.send("X digest → Tidbit failed", "; ".join(errors)[:200] + " (retried next run)")
 
 
-def cmd_run(_args) -> int:
-    return pipeline.run(_scrape, _publish_and_forward)
+def _today() -> str:
+    return datetime.now().date().isoformat()
+
+
+def _wait_for_network(host: str = "x.com", tries: int = 12, delay: float = 10.0) -> bool:
+    """Right after a wake, Wi-Fi can take a while to come back. Wait up to ~2 minutes for it."""
+    import socket
+    import time
+
+    for i in range(tries):
+        try:
+            socket.create_connection((host, 443), timeout=5).close()
+            return True
+        except OSError:
+            if i < tries - 1:
+                time.sleep(delay)
+    return False
+
+
+def cmd_run(args) -> int:
+    scheduled = getattr(args, "scheduled", False)
+    state = _load_state()
+    if scheduled and state.get("last_ok") == _today():
+        return 0  # a retry slot, and today's run already worked
+    if not _wait_for_network():
+        logging.error("no network; will retry at the next scheduled time")
+        if not scheduled:
+            print("No network connection.")
+        return 1
+    rc = pipeline.run(_scrape, _publish_and_forward)
+    if rc == 0:
+        state = _load_state()
+        state["last_ok"] = _today()
+        _save_state(state)
+    return rc
 
 
 def cmd_tidbit_setup(args) -> int:
@@ -219,7 +259,9 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup", help="log into X, store XChat PIN and site password").set_defaults(fn=cmd_setup)
     sub.add_parser("import-session", help="reuse your browser's X login cookies").set_defaults(fn=cmd_import_session)
-    sub.add_parser("run", help="scrape, categorize, build and push").set_defaults(fn=cmd_run)
+    r = sub.add_parser("run", help="scrape, categorize, build and push")
+    r.add_argument("--scheduled", action="store_true", help="(launchd) skip if today's run already succeeded")
+    r.set_defaults(fn=cmd_run)
     b = sub.add_parser("build", help="rebuild the site from saved items (no scraping)")
     b.add_argument("--push", action="store_true")
     b.set_defaults(fn=cmd_build)

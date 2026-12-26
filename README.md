@@ -15,7 +15,7 @@ password-protected site from `docs/` via GitHub Pages. Runs on your Mac; nothing
 XDIGEST_HEADED=1 .venv/bin/xdigest run   # same, with the browser visible
 .venv/bin/xdigest build [--push]     # re-apply overrides and rebuild, no scraping, no Claude calls
 .venv/bin/xdigest sort [--all] [--push]  # sort unsorted items with Claude (--all: re-sort everything)
-.venv/bin/xdigest install-schedule   # daily at 08:00 via launchd (runs on next wake if asleep)
+.venv/bin/xdigest install-schedule   # daily at 08:00 via launchd; retries at 12:00, 17:00, 21:00 if that run failed
 .venv/bin/xdigest uninstall-schedule
 ```
 
@@ -51,6 +51,11 @@ Sent ids are kept in `~/Library/Application Support/x-digest/tidbit_sent.json`. 
 the digest still publishes, you get a notification, and the items are retried next run.
 
 ## When something breaks
+
+The scheduled run keeps the Mac awake while it works (`caffeinate`), waits up to two minutes for the network after a
+wake, and sends new items to Tidbit before pushing the site, so a slow push can't hold them back. If it fails it tries
+again at 12:00, 17:00 and 21:00; once a run succeeds, the rest of that day's slots do nothing. A digest commit that
+couldn't be pushed is pushed by the next run.
 
 You get a macOS notification. Logs: `~/Library/Application Support/x-digest/logs/`.
 - "log in again" → run `xdigest import-session` with fresh cookies from your browser.
